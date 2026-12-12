@@ -373,7 +373,6 @@ function Dashboard() {
   );
 }
 
-
 function FarmersPage() {
   const [farmer, setFarmer] = useState<Farmer | null>(null);
   const [loading, setLoading] = useState(true);
@@ -390,6 +389,8 @@ function FarmersPage() {
     village: "",
     crop: "",
     land_area: "",
+    consent_given: false,
+    notification_consent: false,
   });
 
   async function loadFarmer() {
@@ -399,7 +400,6 @@ function FarmersPage() {
     try {
       const res = await api.get("/farmers/me");
       setFarmer(res.data);
-
       setForm({
         full_name: res.data.full_name || "",
         phone: res.data.phone || "",
@@ -408,9 +408,19 @@ function FarmersPage() {
         village: res.data.village || "",
         crop: res.data.crop || "",
         land_area: res.data.land_area || "",
+        consent_given: res.data.consent_given ?? false,
+        notification_consent: res.data.notification_consent ?? false,
       });
-    } catch (err) {
-      setError(getError(err));
+      setEditing(false);
+    } catch (err: any) {
+      setFarmer(null);
+
+      if (err.response?.status === 404) {
+        setEditing(true);
+        setError("");
+      } else {
+        setError(getError(err));
+      }
     } finally {
       setLoading(false);
     }
@@ -420,48 +430,46 @@ function FarmersPage() {
     loadFarmer();
   }, []);
 
-  function handleChange(
-    e: React.ChangeEvent<HTMLInputElement>
-  ) {
-    const { name, value } = e.target;
+  function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const { name, value, checked, type } = e.target;
 
     setForm((previous) => ({
       ...previous,
-      [name]: value,
+      [name]: type === "checkbox" ? checked : value,
     }));
-  }
-
-  function cancelEdit() {
-    if (farmer) {
-      setForm({
-        full_name: farmer.full_name || "",
-        phone: farmer.phone || "",
-        state: farmer.state || "",
-        district: farmer.district || "",
-        village: farmer.village || "",
-        crop: farmer.crop || "",
-        land_area: farmer.land_area || "",
-      });
-    }
-
-    setEditing(false);
-    setError("");
-    setMessage("");
   }
 
   async function saveProfile(e: FormEvent) {
     e.preventDefault();
-
     setSaving(true);
     setError("");
     setMessage("");
 
+    if (!form.consent_given) {
+      setError("Please provide consent before creating your profile.");
+      setSaving(false);
+      return;
+    }
+
     try {
-      const res = await api.patch("/farmers/me", form);
+      const payload = {
+        ...form,
+        notification_consent: form.consent_given
+          ? form.notification_consent
+          : false,
+      };
+
+      const res = farmer
+        ? await api.patch("/farmers/me", payload)
+        : await api.post("/farmers/", payload);
 
       setFarmer(res.data);
       setEditing(false);
-      setMessage("Farmer profile updated successfully!");
+      setMessage(
+        farmer
+          ? "Farmer profile updated successfully!"
+          : "Farmer profile created successfully!"
+      );
     } catch (err) {
       setError(getError(err));
     } finally {
@@ -470,14 +478,18 @@ function FarmersPage() {
   }
 
   const fields = [
-    { label: "Full Name", name: "full_name", type: "text" },
-    { label: "Phone Number", name: "phone", type: "tel" },
-    { label: "State", name: "state", type: "text" },
-    { label: "District", name: "district", type: "text" },
-    { label: "Village", name: "village", type: "text" },
-    { label: "Crop", name: "crop", type: "text" },
-    { label: "Land Area", name: "land_area", type: "text" },
+    { label: "Full Name", name: "full_name", required: true },
+    { label: "Phone Number", name: "phone" },
+    { label: "State", name: "state", required: true },
+    { label: "District", name: "district", required: true },
+    { label: "Village", name: "village", required: true },
+    { label: "Crop", name: "crop" },
+    { label: "Land Area", name: "land_area" },
   ];
+
+  if (loading) {
+    return <p>Loading farmer profile...</p>;
+  }
 
   return (
     <section className="bg-white border rounded-2xl p-6">
@@ -487,135 +499,134 @@ function FarmersPage() {
             Farmer Profile
           </h1>
           <p className="text-slate-500 mt-1">
-            View and manage your registered information.
+            {farmer
+              ? "View and manage your registered information."
+              : "Complete your farmer profile to continue."}
           </p>
         </div>
 
-        {!editing && farmer && (
+        {farmer && !editing && (
           <button
             onClick={() => {
+              setEditing(true);
               setMessage("");
               setError("");
-              setEditing(true);
             }}
-            className="bg-green-600 hover:bg-green-700 text-white px-5 py-2.5 rounded-lg font-semibold"
+            className="bg-green-600 text-white px-5 py-2.5 rounded-lg"
           >
             Edit Profile
           </button>
         )}
       </div>
 
-      {loading ? (
-        <p>Loading farmer details...</p>
-      ) : error && !farmer ? (
-        <p className="text-red-600">{error}</p>
-      ) : farmer ? (
-        <>
-          {message && (
-            <p className="bg-green-50 text-green-700 p-3 rounded-lg mb-5">
-              {message}
-            </p>
-          )}
-
-          {error && (
-            <p className="bg-red-50 text-red-600 p-3 rounded-lg mb-5">
-              {error}
-            </p>
-          )}
-
-          {editing ? (
-            <form onSubmit={saveProfile} className="space-y-5">
-              <div className="grid sm:grid-cols-2 gap-5">
-                {fields.map((field) => (
-                  <div key={field.name}>
-                    <label className="block text-sm font-semibold text-slate-600 mb-2">
-                      {field.label}
-                    </label>
-
-                    <input
-                      type={field.type}
-                      name={field.name}
-                      value={form[field.name as keyof typeof form]}
-                      onChange={handleChange}
-                      required={
-                        ["full_name", "state", "district", "village"].includes(
-                          field.name
-                        )
-                      }
-                      minLength={
-                        field.name === "full_name" ? 2 : undefined
-                      }
-                      className="w-full border border-slate-300 rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-green-500"
-                    />
-                  </div>
-                ))}
-              </div>
-
-              <div className="bg-slate-50 rounded-xl p-4 text-sm text-slate-600">
-                <p>
-                  Consent: {farmer.consent_given ? "Given" : "Not Given"}
-                </p>
-                <p>
-                  Notification Consent:{" "}
-                  {farmer.notification_consent ? "Yes" : "No"}
-                </p>
-                <p className="mt-2 text-xs">
-                  Consent settings are managed separately and will not change
-                  when you edit your profile.
-                </p>
-              </div>
-
-              <div className="flex flex-wrap gap-3">
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="bg-green-600 hover:bg-green-700 disabled:bg-slate-400 text-white px-6 py-3 rounded-lg font-semibold"
-                >
-                  {saving ? "Saving..." : "Save Changes"}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={cancelEdit}
-                  disabled={saving}
-                  className="bg-slate-200 hover:bg-slate-300 text-slate-700 px-6 py-3 rounded-lg font-semibold"
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
-          ) : (
-            <div className="grid sm:grid-cols-2 gap-5">
-              {[
-                ["Full Name", farmer.full_name],
-                ["Phone Number", farmer.phone || "Not provided"],
-                ["State", farmer.state],
-                ["District", farmer.district],
-                ["Village", farmer.village],
-                ["Crop", farmer.crop || "Not provided"],
-                ["Land Area", farmer.land_area || "Not provided"],
-                [
-                  "Consent",
-                  farmer.consent_given ? "Given" : "Not Given",
-                ],
-                [
-                  "Notification Consent",
-                  farmer.notification_consent ? "Yes" : "No",
-                ],
-              ].map(([label, value]) => (
-                <div key={label} className="border rounded-xl p-4">
-                  <p className="text-sm text-slate-500">{label}</p>
-                  <p className="font-semibold mt-1 text-slate-800">
-                    {value}
-                  </p>
-                </div>
-              ))}
-            </div>
-          )}
-        </>
-      ) : (
-        <p>Farmer profile not found.</p>
+      {error && (
+        <p className="bg-red-50 text-red-600 p-3 rounded-lg mb-4">
+          {error}
+        </p>
       )}
+
+      {message && (
+        <p className="bg-green-50 text-green-700 p-3 rounded-lg mb-4">
+          {message}
+        </p>
+      )}
+
+      {editing ? (
+        <form onSubmit={saveProfile} className="space-y-5">
+          <div className="grid sm:grid-cols-2 gap-5">
+            {fields.map((field) => (
+              <div key={field.name}>
+                <label className="block text-sm font-semibold mb-2">
+                  {field.label}
+                  {field.required ? " *" : ""}
+                </label>
+
+                <input
+                  type="text"
+                  name={field.name}
+                  value={form[field.name as keyof typeof form] as string}
+                  onChange={handleChange}
+                  required={field.required}
+                  className="w-full border rounded-lg p-3"
+                />
+              </div>
+            ))}
+          </div>
+
+          <div className="bg-slate-50 rounded-xl p-4 space-y-3">
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                name="consent_given"
+                checked={form.consent_given}
+                onChange={handleChange}
+                required
+              />
+              I consent to the use of my information for KisanSetu services.
+            </label>
+
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                name="notification_consent"
+                checked={form.notification_consent}
+                onChange={handleChange}
+                disabled={!form.consent_given}
+              />
+              I separately consent to receive notifications.
+            </label>
+          </div>
+
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="submit"
+              disabled={saving}
+              className="bg-green-600 disabled:bg-gray-400 text-white px-6 py-3 rounded-lg"
+            >
+              {saving
+                ? "Saving..."
+                : farmer
+                  ? "Update Profile"
+                  : "Create Profile"}
+            </button>
+
+            {farmer && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditing(false);
+                  loadFarmer();
+                }}
+                className="bg-gray-200 px-6 py-3 rounded-lg"
+              >
+                Cancel
+              </button>
+            )}
+          </div>
+        </form>
+      ) : farmer ? (
+        <div className="grid sm:grid-cols-2 gap-5">
+          {[
+            ["Full Name", farmer.full_name],
+            ["Phone", farmer.phone || "Not provided"],
+            ["State", farmer.state],
+            ["District", farmer.district],
+            ["Village", farmer.village],
+            ["Crop", farmer.crop || "Not provided"],
+            ["Land Area", farmer.land_area || "Not provided"],
+            ["Consent", farmer.consent_given ? "Given" : "Not Given"],
+            [
+              "Notification Consent",
+              farmer.notification_consent ? "Yes" : "No",
+            ],
+          ].map(([label, value]) => (
+            <div key={label} className="border rounded-xl p-4">
+              <p className="text-sm text-slate-500">{label}</p>
+              <p className="font-semibold mt-1">{value}</p>
+            </div>
+          ))}
+        </div>
+      ) : null}
     </section>
   );
 }
