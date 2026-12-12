@@ -1,0 +1,32 @@
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Python
+venv/
+**/venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# Database and uploaded files
+*.db
+*.sqlite
+*.sqlite3
+backend/uploads/
+
+# Node
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+
+# Build/cache
+.vite/
+coverage/
+
+frontend/src_backup/
+frontend/public_backup/
+frontend/vite_temp/
